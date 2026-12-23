@@ -51,9 +51,23 @@ export function nextCalculationPosition(data, datum) {
 }
 
 function sortRecords(events) {
-  return [...events].sort((a, b) => a.datum.localeCompare(b.datum)
-    || a.berechnungsPosition - b.berechnungsPosition
-    || Number(a.index) - Number(b.index) || a.type.localeCompare(b.type));
+  return events.sort((a, b) => a.item.datum.localeCompare(b.item.datum)
+    || a.item.berechnungsPosition - b.item.berechnungsPosition
+    || legacyOrder(a, b));
+}
+
+// Older imports can assign the same date/index ID to several trips.
+// Keep the first in calculation order and reserve all existing numbers.
+function resolveTripIdCollisions(events, trips) {
+  const seen = new Set();
+  for (const { item, type } of events) {
+    if (type !== "1-fahrt") continue;
+    if (seen.has(item.id)) {
+      item.index = nextIndex(trips, item.datum);
+      item.id = makeId(item.datum, item.index);
+    }
+    seen.add(item.id);
+  }
 }
 
 export function recalculate(input) {
@@ -79,10 +93,8 @@ export function recalculate(input) {
   const layers = [];
   const correctionTanks = [];
   let lastFuelPrice = null;
-  const events = [
-    ...data.tankvorgaenge.map((item) => ({ ...item, type: "0-tank" })),
-    ...data.fahrten.map((item) => ({ ...item, type: "1-fahrt" })),
-  ];
+  const events = sortRecords(records(data));
+  resolveTripIdCollisions(events, data.fahrten);
 
   function consume(fahrt) {
     let remaining = Number(fahrt.verbrauchteLiter) || 0;
@@ -116,9 +128,9 @@ export function recalculate(input) {
     }
   }
 
-  for (const event of sortRecords(events)) {
+  for (const event of events) {
     if (event.type !== "0-tank") {
-      const fahrt = data.fahrten.find((item) => item.id === event.id);
+      const fahrt = event.item;
       const missing = round2(Math.max(0, fahrt.verbrauchteLiter - layers.reduce((sum, layer) => sum + layer.liter, 0)));
       if (missing > 0 && fahrt.fehlbestandAusgleichen && lastFuelPrice !== null) {
         const correction = { id: `fehlbestand-${fahrt.id}`, datum: fahrt.datum, index: fahrt.index,
@@ -133,7 +145,7 @@ export function recalculate(input) {
       consume(fahrt);
       continue;
     }
-    const tank = data.tankvorgaenge.find((item) => item.id === event.id);
+    const tank = event.item;
     if (Number(tank.liter) > 0) layers.push({ tankId: tank.id, datum: tank.datum,
       liter: Number(tank.liter), preisProLiter: Number(tank.preisProLiter) || 0 });
     if (Number(tank.liter) > 0 && Number.isFinite(Number(tank.preisProLiter)) && Number(tank.preisProLiter) >= 0) lastFuelPrice = Number(tank.preisProLiter);

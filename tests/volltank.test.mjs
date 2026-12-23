@@ -7,7 +7,7 @@ import { validateData } from '../js/storage.js';
 import { estimateConsumption } from '../js/simulation.js';
 import { formatFuelDateTimeInput, fuelDetailHtml, renderFuel } from '../js/tanken.js';
 import { tripDetailHtml, renderTrips } from '../js/fahrten.js';
-import { renderDashboard } from '../js/dashboard.js';
+import { monthsBefore, renderDashboard } from '../js/dashboard.js';
 globalThis.crypto ??= webcrypto;
 const tank = (id, datum, liter, preisProLiter, extra = {}) => ({ id, lokaleKennung: id, datum, datumZeit: `${datum}T12:00:00Z`, index: 1, liter, preisProLiter, notizen: '', ...extra });
 const base = () => ({ fahrten: [], tankvorgaenge: [], favoriten: [], einstellungen: { tankvolumen: 80, waehrung: 'EUR' } });
@@ -44,10 +44,36 @@ run('Minderbestand: FIFO-Wert, Verwaltung, Dashboard und Prognose', () => {
   assert.ok(fuelDetailHtml(d.tankvorgaenge[1], 'EUR').includes('data-fuel-trip="korrektur-b"'));
   assert.equal(nextIndex(d.fahrten, '2026-01-02'), 1);
   assert.equal(estimateConsumption([{ ...correction, kilometer: 100, verbrauchPro100km: 20 }], 100, '2026-01-03'), null);
-  const elements = { '#chartFrom': {value: ''}, '#chartTo': {value: ''}, '#statsGrid': {innerHTML: ''} };
-  globalThis.document = { querySelector: s => elements[s] };
-  globalThis.window = {};
+  const elements = { '#dashboardEmpty': {}, '#chartFrom': {value: ''}, '#chartTo': {value: ''}, '#statsGrid': {innerHTML: ''} };
+  const panels = {};
+  globalThis.document = {
+    querySelector: s => elements[s],
+    getElementById: id => ({ closest: () => panels[id] ??= {} }),
+  };
+  globalThis.window = globalThis;
+  globalThis.getComputedStyle = () => ({ getPropertyValue: () => "#123456" });
+  globalThis.Chart = class {
+    constructor(canvas, config) {
+      assert.ok(config.data.labels.length);
+      assert.equal(config.type, "line");
+      assert.ok(config.data.datasets.every(dataset => dataset.cubicInterpolationMode === "monotone"));
+      assert.equal(config.options.scales.y0.beginAtZero, false);
+    }
+    destroy() {}
+  };
+  elements['#chartFrom'].value = '2027-01-01';
   renderDashboard(d);
+  assert.equal(elements['#dashboardEmpty'].hidden, false);
+  assert.equal(Object.keys(panels).length, 5);
+  assert.ok(Object.values(panels).every(panel => panel.hidden));
+  elements['#chartFrom'].value = '';
+  renderDashboard(d);
+  assert.equal(elements['#dashboardEmpty'].hidden, true);
+  assert.equal(panels.priceChart.hidden, false);
+  assert.equal(panels.kmChart.hidden, true);
+  delete globalThis.Chart;
+  delete globalThis.getComputedStyle;
+  delete globalThis.window;
   assert.match(elements['#statsGrid'].innerHTML, /Anzahl Fahrten<\/span><strong>0/);
   assert.match(elements['#statsGrid'].innerHTML, /Fahrtkosten insgesamt<\/span><strong>0,00/);
   const old = JSON.stringify(d); recalculate(d); assert.equal(JSON.stringify(d), old);
@@ -108,4 +134,29 @@ run('Ungültiger Volltankabgleich wird zurückgewiesen', () => {
   const d = base();
   d.tankvorgaenge = [tank('a', '2026-01-01', 0, 2, { vollgetankt: true, zielbestandLiter: 80 })];
   assert.throws(() => recalculate(d), /positive Tankmenge/);
+});
+
+run('Korrektur steht am Tanktag zwischen früherer und späterer Fahrt', () => {
+  const elements = {};
+  globalThis.document = { querySelector: s => elements[s] ??= { value: '', querySelectorAll: () => [] } };
+  const sameDay = { ...trip, datum: '2026-01-02' };
+  const fahrten = [
+    { ...sameDay, id: 'korrektur-a', istKorrektur: true, berechnungsPosition: 2 },
+    { ...sameDay, id: 'frueh', berechnungsPosition: 1 },
+    { ...sameDay, id: 'spaet', berechnungsPosition: 3 },
+    trip,
+  ];
+  renderTrips({ fahrten }, 'EUR', () => {});
+  for (const id of ['#tripRows', '#tripCards']) {
+    const ids = [...elements[id].innerHTML.matchAll(/data-trip-(?:detail|card)="([^"]+)"/g)];
+    assert.deepEqual(ids.map(match => match[1]), ['fahrt', 'spaet', 'korrektur-a', 'frueh']);
+  }
+});
+
+run('Monatsfilter berücksichtigen Jahreswechsel, Monatsenden und Schaltjahre', () => {
+  const end = new Date(2024, 2, 31);
+  assert.deepEqual(monthsBefore(end, 1), new Date(2024, 1, 29));
+  assert.deepEqual(monthsBefore(end, 3), new Date(2023, 11, 31));
+  assert.deepEqual(monthsBefore(end, 6), new Date(2023, 8, 30));
+  assert.deepEqual(monthsBefore(new Date(2024, 1, 29), 12), new Date(2023, 1, 28));
 });

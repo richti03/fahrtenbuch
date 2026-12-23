@@ -36,13 +36,35 @@
             <label>Von <input id="chartFrom" type="date"></label>
             <label>Bis <input id="chartTo" type="date"></label>
           </div>
+          <div class="actions chart-presets" role="group" aria-label="Zeitraum bis heute">
+            <button type="button" class="ghost" data-chart-months="1" aria-pressed="false">1 Monat</button>
+            <button type="button" class="ghost" data-chart-months="3" aria-pressed="false">3 Monate</button>
+            <button type="button" class="ghost" data-chart-months="6" aria-pressed="false">6 Monate</button>
+            <button type="button" class="ghost" data-chart-months="12" aria-pressed="false">12 Monate</button>
+          </div>
+          <p id="dashboardEmpty" role="status" hidden>
+            <strong>Keine Daten im gewählten Zeitraum</strong>
+            Bitte passe den Datumsfilter an, um Fahrten oder Tankungen zu sehen.
+          </p>
         </section>
         <div class="chart-grid">
-          <section class="panel"><h2>Kilometer pro Fahrt</h2><canvas id="kmChart"></canvas></section>
-          <section class="panel"><h2>Verbrauch pro Fahrt</h2><canvas id="literChart"></canvas></section>
-          <section class="panel"><h2>Kosten pro Fahrt</h2><canvas id="costChart"></canvas></section>
-          <section class="panel"><h2>Verbrauch / 100 km pro Fahrt</h2><canvas id="avgChart"></canvas></section>
-          <section class="panel wide"><h2>Preis / Liter</h2><canvas id="priceChart"></canvas></section>
+          <section class="panel trip-chart">
+            <h2><button type="button" aria-haspopup="dialog" aria-label="Kilometer pro Fahrt im Vollbild öffnen">Kilometer pro Fahrt <span aria-hidden="true">⛶</span></button></h2>
+            <div class="chart-area"><canvas id="kmChart"></canvas></div>
+          </section>
+          <section class="panel trip-chart">
+            <h2><button type="button" aria-haspopup="dialog" aria-label="Verbrauch pro Fahrt im Vollbild öffnen">Verbrauch pro Fahrt <span aria-hidden="true">⛶</span></button></h2>
+            <div class="chart-area"><canvas id="literChart"></canvas></div>
+          </section>
+          <section class="panel trip-chart">
+            <h2><button type="button" aria-haspopup="dialog" aria-label="Kosten pro Fahrt im Vollbild öffnen">Kosten pro Fahrt <span aria-hidden="true">⛶</span></button></h2>
+            <div class="chart-area"><canvas id="costChart"></canvas></div>
+          </section>
+          <section class="panel trip-chart">
+            <h2><button type="button" aria-haspopup="dialog" aria-label="Verbrauch / 100 km pro Fahrt im Vollbild öffnen">Verbrauch / 100 km pro Fahrt <span aria-hidden="true">⛶</span></button></h2>
+            <div class="chart-area"><canvas id="avgChart"></canvas></div>
+          </section>
+          <section class="panel wide"><h2>Preis / Liter</h2><div class="chart-area"><canvas id="priceChart"></canvas></div></section>
         </div>
       </section>
 
@@ -210,6 +232,14 @@
 
     <datalist id="favoriteAddresses"></datalist>
     <datalist id="fuelStationFavorites"></datalist>
+    <dialog id="chartDialog" aria-labelledby="chartTitle">
+      <div class="chart-heading">
+        <h2 id="chartTitle">Fahrten vergleichen</h2>
+        <form method="dialog"><button autofocus>Schließen</button></form>
+      </div>
+      <div id="chartSeries" class="actions" role="group" aria-label="Messreihen pro Fahrt"></div>
+      <div class="chart-area"><canvas id="comparisonChart"></canvas></div>
+    </dialog>
     <dialog id="startDialog">
       <article class="form">
         <h2>Datenquelle</h2>

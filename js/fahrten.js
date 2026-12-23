@@ -2,7 +2,7 @@ import { makeId, nextIndex, nextCalculationPosition } from "./fifo.js";
 import { escapeHtml, normalizeFavoriteAddress } from "./favorites.js";
 import { formatFuelPrice, formatMoney, formatNumber } from "./tanken.js";
 
-let sortKey = "id";
+let sortKey = "datum";
 let sortDir = -1;
 
 export function upsertTrip(data, form) {
@@ -10,7 +10,11 @@ export function upsertTrip(data, form) {
   const datum = form.datum.value;
   const old = data.fahrten.find((item) => item.id === editingId);
   const manualIndex = Number(form.index.value);
-  const index = manualIndex > 0 ? manualIndex : old && old.datum === datum ? old.index : nextIndex(data.fahrten, datum, editingId);
+  const requested = manualIndex > 0 ? manualIndex : old?.index;
+  const taken = data.fahrten.some(item => item !== old && !item.istKorrektur
+    && item.datum === datum && item.index === requested);
+  const index = requested && !taken && (!old || old.datum === datum)
+    ? requested : nextIndex(data.fahrten, datum, editingId);
   const zwischenziele = [...document.querySelectorAll("[data-waypoint]")].map((input) => normalizeFavoriteAddress(data, input.value)).filter(Boolean);
   const notizen = withAutomaticWaypointNote(form.notizen.value.trim(), zwischenziele);
   const nextPosition = nextCalculationPosition(data, datum);
@@ -87,7 +91,11 @@ export function renderTrips(data, currency, onDetail) {
     .filter((fahrt) => fahrt.kilometer >= kmMin && fahrt.kilometer <= kmMax)
     .filter((fahrt) => fahrt.verbrauchPro100km >= consMin && fahrt.verbrauchPro100km <= consMax)
     .filter((fahrt) => [fahrt.start, fahrt.ziel, ...(fahrt.zwischenziele || []), fahrt.notizen].join(" ").toLowerCase().includes(search))
-    .sort((a, b) => compare(a[sortKey], b[sortKey]) * sortDir);
+    .sort((a, b) => {
+      const order = compare(a[sortKey], b[sortKey]);
+      if (order || sortKey !== "datum") return order * sortDir;
+      return ((a.berechnungsPosition ?? a.index) - (b.berechnungsPosition ?? b.index)) * sortDir;
+    });
 
   body.innerHTML = rows.map((fahrt) => `
     <tr class="clickable ${fahrt.istKorrektur ? "correction-row" : ""}" data-trip-detail="${fahrt.id}">

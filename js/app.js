@@ -5,7 +5,7 @@ import { downloadJson, loadData, saveData } from "./storage.js";
 import { favoriteOptions, fuelStationOptions, renderFavorites } from "./favorites.js";
 import { addWaypoint, bindTripSorting, editableNotes, renderTrips, setWaypoints, tripDetailHtml, upsertTrip } from "./fahrten.js";
 import { correctionFuelDetailHtml, fuelDetailHtml, formatFuelDateTimeInput, renderFuel, upsertFuel } from "./tanken.js";
-import { renderDashboard } from "./dashboard.js";
+import { monthsBefore, renderDashboard } from "./dashboard.js";
 import { getCurrentUser, getRemoteCapabilities, loadRemoteData, saveRemoteData, signIn, signOut, signUp } from "./supabase-sync.js";
 
 import { bindSimulation, renderSimulation } from "./simulation.js";
@@ -325,7 +325,17 @@ function bind() {
   $("#cancelFuelEdit").addEventListener("click", resetFuelForm);
   $("#cancelFavoriteEdit").addEventListener("click", resetFavoriteForm);
   document.querySelectorAll("[data-save-favorite]").forEach((button) => button.addEventListener("click", () => saveAddressFavorite(button.dataset.saveFavorite)));
-  ["#tripSearch", "#tripFrom", "#tripTo", "#kmMin", "#kmMax", "#consMin", "#consMax", "#chartFrom", "#chartTo"].forEach((id) => $(id).addEventListener("input", render));
+  ["#tripSearch", "#tripFrom", "#tripTo", "#kmMin", "#kmMax", "#consMin", "#consMax"].forEach((id) => $(id).addEventListener("input", render));
+  const presets = document.querySelectorAll("[data-chart-months]");
+  function updatePeriod(selected) {
+    presets.forEach(button => button.setAttribute("aria-pressed", String(button === selected)));
+    renderDashboard(data);
+  }
+  presets.forEach(button => button.addEventListener("click", () => {
+    setChartRange(Number(button.dataset.chartMonths));
+    updatePeriod(button);
+  }));
+  ["#chartFrom", "#chartTo"].forEach(id => $(id).addEventListener("input", () => updatePeriod()));
   bindTripSorting(render);
 
   $("#tripForm").addEventListener("submit", async (event) => {
@@ -440,10 +450,9 @@ function setSyncStatus(message) {
   if (status) status.textContent = message;
 }
 
-function initChartRange() {
+function setChartRange(months) {
   const to = new Date();
-  const from = new Date();
-  from.setDate(to.getDate() - 29);
+  const from = monthsBefore(to, months);
   $("#chartFrom").value = formatDateInput(from);
   $("#chartTo").value = formatDateInput(to);
 }
@@ -457,7 +466,9 @@ function formatDateInput(date) {
 
 async function init() {
   syncSettingsForm();
-  initChartRange();
+  const defaultPreset = $('[data-chart-months="3"]');
+  setChartRange(Number(defaultPreset.dataset.chartMonths));
+  defaultPreset.setAttribute("aria-pressed", "true");
   resetTripForm();
   resetFuelForm();
   bind();

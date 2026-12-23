@@ -88,3 +88,25 @@ run('Supabase- und JSON-Rundlauf erhalten Tagespositionen trotz abweichender Anz
     assert.equal(loaded.fahrten.find(f => f.datum === fahrt.datum && f.index === fahrt.index).berechnungsPosition, fahrt.berechnungsPosition);
   }
 });
+
+run('09.10.: gleicher Ordnungsfaktor ergibt drei getrennte Fahrten und korrekte FIFO-Kosten', () => {
+  const d = base();
+  const datum = '2026-10-09';
+  d.fahrten = [[1, 21, 8.9], [3, 12, 10.8], [2, 161, 7.1]].map(([position, km, consumption]) => ({
+    ...trip(makeId(datum, 1), 1, 0, datum), berechnungsPosition: position,
+    kilometer: km, verbrauchPro100km: consumption,
+  }));
+  recalculate(d);
+  assert.deepEqual(d.fahrten.map(f => f.index), [1, 3, 2]);
+  assert.deepEqual(d.fahrten.map(f => f.kosten), [3.74, 2.60, 22.86]);
+  assert.equal(d.berechnung.kraftstoffbestand, 65.40);
+  assert.deepEqual(d.tankvorgaenge[0].verbrauchsFahrten.map(f => f.fahrtId),
+    [1, 2, 3].map(index => makeId(datum, index)));
+  const snapshot = JSON.stringify(d);
+  recalculate(d);
+  assert.equal(JSON.stringify(d), snapshot);
+  const added = upsertTrip(d, tripForm({ datum, index: '1' }));
+  assert.equal(added.id, makeId(datum, 4));
+  upsertTrip(d, tripForm({ datum, editingId: makeId(datum, 2), index: '2', kilometer: '160' }));
+  assert.deepEqual(d.fahrten.map(f => f.kilometer), [21, 12, 160, 100]);
+});
