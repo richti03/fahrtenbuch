@@ -223,15 +223,32 @@
                 <button id="signOut" class="ghost" type="button">Abmelden</button>
               </div>
             </form>
-            <button id="exportData" type="button">Aktuellen Stand als JSON exportieren</button>
-            <p class="muted small">Nach der Anmeldung werden Änderungen automatisch mit Supabase synchronisiert. Der JSON-Export bleibt als Backup erhalten.</p>
           </section>
         </div>
+        <section class="panel form backup-panel">
+          <h2>Datensicherung</h2>
+          <p>Alle Fahrten, Tankungen, Favoriten und Einstellungen sichern, unabhängig vom Datumsfilter.</p>
+          <div class="actions">
+            <button id="exportData" type="button">Sicherung herunterladen</button>
+            <button id="chooseBackup" type="button" class="ghost">Sicherung einspielen …</button>
+            <input id="backupFile" type="file" accept=".json,application/json" hidden>
+          </div>
+          <p class="muted small">Die JSON-Datei enthält persönliche Daten im Klartext. Bewahre sie sicher auf. Vor dem Einspielen siehst du eine Vorschau.</p>
+          <p id="backupStatus" role="status"></p>
+        </section>
       </section>
     </main>
 
     <datalist id="favoriteAddresses"></datalist>
     <datalist id="fuelStationFavorites"></datalist>
+    <dialog id="restoreDialog" aria-labelledby="restoreTitle">
+      <h2 id="restoreTitle">Sicherung einspielen</h2>
+      <p id="restoreSummary" role="status"></p>
+      <div class="actions">
+        <button id="restoreCancel" type="button" class="ghost">Abbrechen</button>
+        <button id="restoreConfirm" type="button" disabled>Jetzt wiederherstellen</button>
+      </div>
+    </dialog>
     <dialog id="chartDialog" aria-labelledby="chartTitle">
       <div class="chart-heading">
         <h2 id="chartTitle">Fahrten vergleichen</h2>

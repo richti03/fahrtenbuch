@@ -1,3 +1,4 @@
+import { createBackup, readBackup, planRestore } from "./backup.js";
 import { correctionChanges } from "./correction-review.js";
 import { escapeHtml } from "./favorites.js";
 import { formatNumber, formatMoney, formatFuelIdentification } from "./tanken.js";
@@ -6,7 +7,7 @@ import { favoriteOptions, fuelStationOptions, renderFavorites } from "./favorite
 import { addWaypoint, bindTripSorting, editableNotes, renderTrips, setWaypoints, tripDetailHtml, upsertTrip } from "./fahrten.js";
 import { correctionFuelDetailHtml, fuelDetailHtml, formatFuelDateTimeInput, renderFuel, upsertFuel } from "./tanken.js";
 import { monthsBefore, renderDashboard } from "./dashboard.js";
-import { getCurrentUser, getRemoteCapabilities, loadRemoteData, saveRemoteData, signIn, signOut, signUp } from "./supabase-sync.js";
+import { insertMissingData, getCurrentUser, getRemoteCapabilities, loadRemoteData, saveRemoteData, signIn, signOut, signUp } from "./supabase-sync.js";
 
 import { bindSimulation, renderSimulation } from "./simulation.js";
 
@@ -15,6 +16,8 @@ let acceptedData = structuredClone(data);
 let reviewPending = false;
 let currentUser = null;
 let syncing = false;
+let pendingWrites = 0;
+let unsynced = false;
 let remoteReady = false;
 const $ = (selector) => document.querySelector(selector);
 
@@ -78,13 +81,18 @@ async function persist({ declineTankKennung = null, declineTripId = null } = {})
   render();
   if (!currentUser || syncing || !remoteReady) return true;
   try {
+    pendingWrites++;
     setSyncStatus("Synchronisiere...");
     await saveRemoteData(data);
+    unsynced = false;
     syncFuelAvailability();
     setSyncStatus(`Synchronisiert als ${currentUser.email}.`);
   } catch (error) {
     syncFuelAvailability();
+    unsynced = true;
     setSyncStatus(`Synchronisierung fehlgeschlagen: ${error.message}`);
+  } finally {
+    pendingWrites--;
   }
   return true;
 }
@@ -382,10 +390,11 @@ function bind() {
     data.einstellungen.tankvolumen = Number(event.currentTarget.tankvolumen.value) || 0;
     data.einstellungen.waehrung = event.currentTarget.waehrung.value.trim() || "EUR";
     data.einstellungen.darkMode = event.currentTarget.darkMode.checked;
+    if (currentUser) storeSettings(currentUser.id, data.einstellungen);
     if (!$("#fuelForm").editingId.value) $("#fuelForm").zielbestandLiter.value = data.einstellungen.tankvolumen;
     persist();
   });
-  $("#exportData").addEventListener("click", () => downloadJson(data, "fahrtenbuch-export"));
+  bindBackup();
   $("#authForm").addEventListener("submit", (event) => {
     event.preventDefault();
     authenticate($("#authEmail").value, $("#authPassword").value, false);
@@ -397,6 +406,125 @@ function bind() {
     authenticate($("#startAuthEmail").value, $("#startAuthPassword").value, false, true);
   });
   $("#startSignUp").addEventListener("click", () => authenticate($("#startAuthEmail").value, $("#startAuthPassword").value, true, true));
+}
+
+function storeSettings(accountId, settings) {
+  try {
+    localStorage.setItem("fahrtenbuch.settings." + accountId, JSON.stringify(settings));
+    return true;
+  } catch { return false; }
+}
+
+function bindBackup() {
+  const fileInput = $("#backupFile");
+  const status = $("#backupStatus");
+  const dialog = $("#restoreDialog");
+  const confirmButton = $("#restoreConfirm");
+  const cancel = $("#restoreCancel");
+  const summary = $("#restoreSummary");
+  let preview = null;
+  let writing = false;
+
+  $("#exportData").onclick = () => {
+    if (syncing) {
+      status.textContent = "Bitte warte, bis alle Daten geladen sind.";
+      return;
+    }
+    downloadJson(createBackup(acceptedData), "fahrtenbuch-sicherung");
+    status.textContent = "Download der Sicherung gestartet.";
+  };
+  $("#chooseBackup").onclick = () => {
+    if (!currentUser || !remoteReady || syncing || pendingWrites || unsynced) {
+      status.textContent = "Bitte zuerst anmelden und die Synchronisierung abschließen. Sichere ungespeicherte Änderungen vor dem Neuladen.";
+      return;
+    }
+    fileInput.value = "";
+    fileInput.click();
+  };
+  cancel.onclick = () => dialog.close();
+  dialog.oncancel = event => { if (writing) event.preventDefault(); };
+  dialog.onclose = () => { preview = null; };
+
+  async function compare(saved, accountId) {
+    const remote = await loadRemoteData(accountId);
+    if (!remote || currentUser?.id !== accountId) throw new Error("Bitte erneut anmelden.");
+    return planRestore(saved, saveData(remote));
+  }
+
+  fileInput.onchange = async () => {
+    const file = fileInput.files[0];
+    if (!file) return;
+    const accountId = currentUser.id;
+    status.textContent = "";
+    confirmButton.disabled = true;
+    summary.textContent = "Sicherung wird geprüft …";
+    dialog.showModal();
+    try {
+      const saved = readBackup(await file.text());
+      const plan = await compare(saved, accountId);
+      if (!dialog.open || fileInput.files[0] !== file) return;
+      preview = { saved, plan, accountId };
+      const settings = saved.einstellungen;
+      summary.textContent = [
+        file.name, "Zielkonto: " + currentUser.email, "",
+        "Neu aus der Sicherung",
+        "Fahrten: " + plan.fahrten.length + " von " + saved.fahrten.filter(t => !t.istKorrektur).length,
+        "Tankungen: " + plan.tankvorgaenge.length + " von " + saved.tankvorgaenge.length,
+        "Favoriten: " + plan.favoriten.length + " von " + saved.favoriten.length,
+        "Abweichende Einträge, die übersprungen werden: " + plan.conflicts.length, "",
+        "Vorhandene Einträge bleiben erhalten. Kosten und Korrekturen werden neu berechnet.",
+        "Die Einstellungen in diesem Browser werden ersetzt (" + settings.tankvolumen + " L, " +
+          settings.waehrung + ", " + (settings.darkMode ? "dunkel" : "hell") + ").",
+      ].join("\n");
+      confirmButton.disabled = false;
+    } catch (error) {
+      if (fileInput.files[0] !== file) return;
+      dialog.close();
+      status.textContent = "Sicherung konnte nicht geprüft werden. " + error.message;
+    }
+  };
+
+  confirmButton.onclick = async () => {
+    if (!preview || writing) return;
+    const { saved, plan, accountId } = preview;
+    writing = true;
+    confirmButton.disabled = cancel.disabled = true;
+    summary.textContent = "Daten werden abgeglichen …";
+    let started = false;
+    try {
+      const fresh = await compare(saved, accountId);
+      if (JSON.stringify(fresh) !== JSON.stringify(plan)) {
+        throw new Error("Der Datenbestand hat sich geändert. Bitte die Vorschau erneut öffnen.");
+      }
+      started = true;
+      await insertMissingData(plan, accountId);
+      await loadFromSupabase();
+      const remaining = planRestore(saved, data);
+      if (remaining.fahrten.length || remaining.tankvorgaenge.length || remaining.favoriten.length) {
+        throw new Error("Es fehlen noch Einträge.");
+      }
+      data.einstellungen = saved.einstellungen;
+      acceptedData = structuredClone(data);
+      const stored = storeSettings(accountId, data.einstellungen);
+      resetTripForm();
+      resetFuelForm();
+      resetFavoriteForm();
+      render();
+      status.textContent = "Wiederherstellung abgeschlossen. " + plan.conflicts.length +
+        " Konflikte übersprungen." + (stored ? "" : " Einstellungen gelten nur für diese Sitzung.");
+    } catch (error) {
+      if (started) {
+        try { await loadFromSupabase(); }
+        catch { remoteReady = false; }
+      }
+      status.textContent = error.message + (started ?
+        " Teile der Sicherung können bereits gespeichert sein. Bitte neu laden und die Datei erneut prüfen." : "");
+    } finally {
+      writing = false;
+      cancel.disabled = false;
+      dialog.close();
+    }
+  };
 }
 
 async function authenticate(email, password, createAccount, closeStart = false) {
@@ -421,9 +549,14 @@ async function loadFromSupabase() {
   remoteReady = false;
   syncFuelAvailability();
   try {
-    const remote = await loadRemoteData();
+    const remote = await loadRemoteData(currentUser.id);
     if (remote) {
       data = remote;
+      try {
+        const settings = JSON.parse(localStorage.getItem("fahrtenbuch.settings." + currentUser.id));
+        if (settings) Object.assign(data.einstellungen, settings);
+      } catch { /* Browser storage is optional. */ }
+      unsynced = false;
       data.einstellungen.initialized = true;
       data = saveData(data);
       acceptedData = structuredClone(data);

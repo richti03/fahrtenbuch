@@ -40,18 +40,18 @@ export async function signOut() {
   if (error) throw error;
 }
 
-export async function loadRemoteData() {
+export async function loadRemoteData(expectedId) {
   const user = await getCurrentUser();
-  if (!user) return null;
+  if (!user || (expectedId && user.id !== expectedId)) return null;
 
   remoteCapabilities = null;
   remoteCapabilities = await inspectSchema(supabase, user.id);
 
   const [trips, fuel, addressFavorites, fuelFavorites] = await Promise.all([
-    selectRows(TABLES.trips).eq("user_id", user.id),
-    selectRows(TABLES.fuel).eq("user_id", user.id),
-    selectRows(TABLES.addressFavorites).eq("user_id", user.id),
-    selectRows(TABLES.fuelFavorites).eq("user_id", user.id),
+    selectRows(TABLES.trips, user.id),
+    selectRows(TABLES.fuel, user.id),
+    selectRows(TABLES.addressFavorites, user.id),
+    selectRows(TABLES.fuelFavorites, user.id),
   ]);
 
   const data = defaultData();
@@ -62,15 +62,31 @@ export async function loadRemoteData() {
     ...(fuelFavorites.data || []).map((row) => ({ type: "fuelStation", label: row.name, brand: row.marke || "", adresse: row.adresse })),
   ];
 
-  for (const result of [trips, fuel, addressFavorites, fuelFavorites]) {
-    if (result.error) throw result.error;
-  }
   return validateData(data);
 }
 
 export async function saveRemoteData(fahrtenbuchData) {
   const user = await getCurrentUser();
   if (!user) return;
+  const batches = await prepareBatches(fahrtenbuchData, user);
+  for (const { table, rows } of batches) await replaceUserRows(table, user.id, rows);
+}
+
+export async function insertMissingData(plan, accountId) {
+  const user = await getCurrentUser();
+  if (!user || user.id !== accountId) throw new Error("Die Anmeldung hat sich geändert.");
+  const batches = await prepareBatches(plan, user);
+  if (!remoteCapabilities.fullTank && (plan.fahrten.length || plan.tankvorgaenge.length)) {
+    throw new Error("Die Datenbank unterstützt nicht alle Felder der Sicherung. Bitte zuerst die vorhandenen Migrationen prüfen.");
+  }
+  for (const { table, rows } of batches) {
+    if (!rows.length) continue;
+    const { error } = await supabase.from(table).insert(rows);
+    if (error) throw new Error(table + " – " + error.message);
+  }
+}
+
+async function prepareBatches(fahrtenbuchData, user) {
   const data = validateData(fahrtenbuchData);
 
   remoteCapabilities = null;
@@ -91,7 +107,7 @@ export async function saveRemoteData(fahrtenbuchData) {
   ].map(batch => ({ table: batch.table, rows: compatibleRows(batch.table, batch.rows, schema),
     columns: Object.keys(compatibleRows(batch.table, [batch.sample], schema)[0]) }));
   await preflightRows(supabase, user.id, batches);
-  for (const { table, rows } of batches) await replaceUserRows(table, user.id, rows);
+  return batches;
 }
 
 async function replaceUserRows(table, userId, rows) {
@@ -103,8 +119,23 @@ async function replaceUserRows(table, userId, rows) {
   if (insertResult.error) throw new Error(`${table}: Einfügen fehlgeschlagen: ${insertResult.error.message}`);
 }
 
-function selectRows(table) {
-  return supabase.from(table).select("*");
+async function selectRows(table, userId) {
+  // Read past the API row limit so backups also contain older entries.
+  const data = [];
+  const order = table === TABLES.trips ? ["id"] : table === TABLES.fuel
+    ? ["datum", "created_at", "liter", "preis_pro_liter", "tankstelle"] : ["name", "adresse", "created_at"];
+  if (table === TABLES.fuel && remoteCapabilities.supported[table].has("lokale_kennung")) order.push("lokale_kennung");
+  while (true) {
+    let query = supabase.from(table).select("*", { count: "exact" }).eq("user_id", userId);
+    for (const column of order) query = query.order(column);
+    const page = await query.range(data.length, data.length + 499);
+    if (page.error) throw page.error;
+    data.push(...page.data);
+    if (data.length === page.count) return { data };
+    if (!page.data.length || page.count == null || data.length > page.count) {
+      throw new Error("Unvollständige Daten in " + table + ". Bitte neu laden.");
+    }
+  }
 }
 
 function mapTripsFromRemote(rows) {

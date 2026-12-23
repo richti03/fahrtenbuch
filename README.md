@@ -19,7 +19,7 @@ Die App besteht aus HTML, CSS und modernem Vanilla JavaScript mit ES6-Modulen. S
 - Warnung, wenn rechnerisch nicht genuegend Kraftstoff erfasst wurde
 - getrennte Favoriten fuer Adressen und Tankstellen
 - Dark Mode als Standard
-- JSON-Export als Backup
+- JSON-Sicherung und Wiederherstellung unter Einstellungen
 
 ## Projektstruktur
 
@@ -209,7 +209,16 @@ Die gleichen Policies werden fuer `tankvorgaenge`, `"favoritenAdressen"` und `"f
 
 Die Fahrtenbuch-Daten werden nicht mehr im `localStorage` gecacht. `storage.js` validiert und berechnet Daten im Arbeitsspeicher. Supabase ist die primaere persistente Datenquelle. Supabase Auth kann weiterhin eine Browser-Session speichern; das ist kein Fahrtenbuch-Datencache.
 
-Der JSON-Export bleibt als manuelles Backup verfuegbar.
+### Datensicherung und Wiederherstellung
+
+Unter **Einstellungen → Datensicherung → Sicherung herunterladen** speicherst du den gesamten geladenen Stand als JSON. Der Dashboard-Zeitraum spielt keine Rolle. Die Datei enthält Fahrten, Zwischenziele, Tankungen, Notizen, Favoriten, Korrekturdaten und Einstellungen. Sie enthält Adressen im Klartext. Bewahre sie geschützt und getrennt vom Gerät auf.
+
+1. Melde dich im gewünschten Zielkonto an. Die Supabase-Tabellen und die für die gesicherten Felder benötigten Migrationen müssen vorhanden sein.
+2. Wähle **Sicherung einspielen** und öffne die JSON-Datei. Auch bisherige Fahrtenbuch-Exporte werden unterstützt.
+3. Prüfe Zielkonto und Vorschau. Erst **Jetzt wiederherstellen** schreibt fehlende Einträge. Abweichende Einträge mit gleicher Tagesposition bei Fahrten, gleicher Tankkennung oder gleicher Favoritenbezeichnung je Typ bleiben erhalten. Kosten und Korrekturen berechnet die App neu.
+4. Bei einer Unterbrechung lade die Seite neu und wähle dieselbe Datei erneut. Die Tabellen werden einzeln ergänzt und anschließend erneut gelesen.
+
+Tankvolumen, Währung und Farbschema werden für das Konto in diesem Browser wiederhergestellt. Die Sicherung enthält keine Zugangsdaten, Benutzerkonten oder Datenbankstruktur.
 
 ## FIFO-Berechnung
 

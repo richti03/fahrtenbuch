@@ -520,3 +520,8 @@ body:has(#chartDialog[open]) { overflow: hidden; }
 #chartSeries button:disabled { cursor: default; transform: none; }
 #chartDialog .chart-area { flex: 1; min-height: 180px; min-width: 0; }
 #chartDialog canvas { max-height: none; }
+
+.backup-panel { margin-top: 16px; }
+.backup-panel h2 { margin: 0; }
+#restoreSummary { white-space: pre-line; line-height: 1.6; margin-bottom: 20px; overflow-wrap: anywhere; }
+#restoreDialog button:disabled { opacity: .55; cursor: wait; }
